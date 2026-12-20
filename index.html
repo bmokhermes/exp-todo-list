@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-Hant-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>待辦 — 我嘅 Todo List</title>
+<meta name="description" content="個人待辦清單：今日焦點、到期日、優先級、標籤同子任務。本機儲存，離線可用。">
+<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171512" media="(prefers-color-scheme: dark)">
+<meta name="app-build" content="v1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="待辦">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/" aria-label="待辦首頁">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5l1.8 1.8L9 5"/><path d="M11 6.5h9"/><path d="M4 12.5l1.8 1.8L9 11"/><path d="M11 12.5h9"/><path d="M11 18.5h9"/></svg></span>
+    <span class="wordmark">待辦<small>own todo</small></span>
+  </a>
+  <span class="ver" id="ver" aria-label="版本"></span>
+  <a class="iconbtn" href="#/settings" aria-label="設定" title="設定">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.7M12 18.5v2.7M2.8 12h2.7M18.5 12h2.7M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9"/></svg>
+  </a>
+</header>
+
+<main id="app" class="wrap">
+  <!-- List views (/, /all, /done) -->
+  <section id="view-list">
+    <div class="dayhead">
+      <div>
+        <p class="eyebrow" id="today-eyebrow"></p>
+        <h1 id="view-title">今日</h1>
+        <p class="sub" id="summary"></p>
+      </div>
+      <div class="ringwrap" id="ringwrap" aria-hidden="true">
+        <svg viewBox="0 0 44 44" width="52" height="52"><circle class="ring-bg" cx="22" cy="22" r="18"/><circle class="ring-fg" id="ring-fg" cx="22" cy="22" r="18"/></svg>
+        <span class="ring-num" id="ring-num"></span>
+      </div>
+    </div>
+    <div class="progress" role="progressbar" aria-label="今日完成進度" id="progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progress-bar"></span></div>
+
+    <form id="quickadd" class="quickadd">
+      <label class="sr" for="q-title">新待辦內容</label>
+      <input id="q-title" type="text" placeholder="加一件待辦，撳 Enter 或 ＋" autocomplete="off" maxlength="200">
+      <button type="button" class="ghostbtn" id="q-detail" aria-label="填日期、優先級、標籤等詳情">詳情</button>
+      <button type="submit" class="addbtn" aria-label="新增待辦"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    </form>
+    <p class="hint" id="quick-hint"></p>
+
+    <label class="sr" for="q-search">搜尋待辦</label>
+    <div class="searchrow">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+      <input id="q-search" type="search" placeholder="搜尋標題、備註、標籤…" autocomplete="off">
+    </div>
+
+    <nav class="seg" aria-label="檢視">
+      <a href="#/" data-nav="today">今日<em id="c-today"></em></a>
+      <a href="#/all" data-nav="all">全部<em id="c-all"></em></a>
+      <a href="#/done" data-nav="done">已完成<em id="c-done"></em></a>
+    </nav>
+    <div class="chips" id="proj-chips" aria-label="按標籤/專案篩選"></div>
+
+    <div class="tasks" id="tasks"></div>
+    <div class="empty" id="empty" hidden>
+      <p class="empty-title" id="empty-title"></p>
+      <p class="empty-sub" id="empty-sub"></p>
+    </div>
+    <p class="foot-note">資料只存喺呢部裝置（localStorage），唔會上傳。換電話前記得去設定匯出。</p>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-settings" hidden>
+    <p class="eyebrow">設定</p>
+    <h1 class="page-title">設定</h1>
+
+    <div class="card">
+      <div class="row between">
+        <div><p class="row-label">外觀</p><p class="row-note">跟隨系統、淺色紙面定深色</p></div>
+        <select id="pref-theme" aria-label="外觀">
+          <option value="auto">跟隨系統</option><option value="light">淺色</option><option value="dark">深色</option>
+        </select>
+      </div>
+      <div class="row between">
+        <div><p class="row-label">顯示已完成</p><p class="row-note">喺「全部」同「今日」一齊顯示已完成項目</p></div>
+        <button class="switch" id="pref-showdone" role="switch" aria-checked="true" aria-label="顯示已完成"><span></span></button>
+      </div>
+      <div class="row between">
+        <div><p class="row-label">完成時劃線動畫</p><p class="row-note">完成待辦時嘅劃線效果</p></div>
+        <button class="switch" id="pref-anim" role="switch" aria-checked="true" aria-label="完成動畫"><span></span></button>
+      </div>
+    </div>
+
+    <div class="card">
+      <p class="card-title">備份</p>
+      <div class="row between"><div><p class="row-label">匯出資料</p><p class="row-note">下載 JSON，換裝置或備份用</p></div><button class="btn" id="btn-export">匯出</button></div>
+      <div class="row between"><div><p class="row-label">匯入資料</p><p class="row-note">讀返匯出嘅 JSON，會覆蓋而家清單</p></div>
+        <label class="btn filebtn">匯入<input type="file" id="file-import" accept="application/json,.json" hidden></label></div>
+      <div class="row between"><div><p class="row-label">清除已完成</p><p class="row-note" id="clear-done-note">一次刪走所有已完成待辦</p></div><button class="btn danger-ghost" id="btn-clear-done">清除</button></div>
+      <div class="row between"><div><p class="row-label">刪走全部資料</p><p class="row-note">還原到第一次開啟嘅示範狀態，唔可復原</p></div><button class="btn danger" id="btn-wipe">全部刪除</button></div>
+    </div>
+
+    <div class="card">
+      <div class="row between"><div><p class="row-label">版本</p><p class="row-note">BUILD <span id="build-label"></span> · 離線快取 v1</p></div><button class="btn" id="btn-reload">重新載入</button></div>
+      <div class="row"><div><p class="row-label">裝到手機主畫面</p><p class="row-note">iPhone：分享 → 加入主畫面。Android：瀏覽器選單 → 安裝應用程式。</p></div></div>
+    </div>
+  </section>
+</main>
+
+<!-- Add / edit detail sheet -->
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <form method="dialog" id="sheet-form">
+    <div class="sheet-head"><h2 id="sheet-title">新待辦詳情</h2><button type="button" class="iconbtn" id="sheet-close" aria-label="關閉">✕</button></div>
+    <input type="hidden" id="f-id">
+    <label class="fld"><span>內容</span><input id="f-title" type="text" required maxlength="200" placeholder="要做咩？"></label>
+    <label class="fld"><span>備註</span><textarea id="f-note" rows="2" maxlength="500" placeholder="補充說明（可留空）"></textarea></label>
+    <div class="fld"><span>到期日</span>
+      <div class="presetrow" id="due-presets">
+        <button type="button" data-due="today">今天</button><button type="button" data-due="tomorrow">明天</button><button type="button" data-due="nextweek">下星期</button><button type="button" data-due="">無日期</button>
+      </div>
+      <input id="f-due" type="date" aria-label="自選到期日">
+    </div>
+    <div class="fld"><span>優先級</span>
+      <div class="presetrow" id="pri-presets">
+        <button type="button" data-pri="2" class="pri-high">高</button><button type="button" data-pri="1" class="pri-med">中</button><button type="button" data-pri="0" class="pri-low">低</button>
+      </div>
+    </div>
+    <label class="fld"><span>專案 / 標籤</span><input id="f-project" type="text" maxlength="40" placeholder="例：工作、生活、學習" list="proj-list"><datalist id="proj-list"></datalist></label>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger-ghost" id="f-delete" hidden>刪除呢項</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="sheet-cancel">取消</button>
+      <button type="submit" class="btn primary" id="sheet-save">儲存</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="app.js?v=1"></script>
+</body>
+</html>
