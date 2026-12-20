@@ -1,10 +1,14 @@
 'use strict';
 /* 待辦 — own todo list. Local-only PWA. State: todo.v1 (tasks), todo.prefs.v1 (prefs). */
-const BUILD = 'v1';
+const BUILD = 'v2';
+/* Google sync: baked-in Client ID (public id) — empty = use per-device setting. Never put a client secret here. */
+const GOOGLE_CLIENT_ID = '';
 const LS_TASKS = 'todo.v1';
 const LS_PREFS = 'todo.prefs.v1';
 let tasks = [];
-let prefs = { theme: 'auto', showDone: true, anim: true };
+let prefs = { theme: 'auto', showDone: true, anim: true, googleClientId: '', syncEmail: '', lastSyncAt: '' };
+const syncState = { token: null, email: '', busy: false, dirty: false };
+let syncTimer = null;
 let projFilter = '';        // '' = all projects
 let query = '';
 let expanded = new Set();   // task ids with subtasks open
@@ -180,6 +184,11 @@ function renderSettings() {
   const sd = $('#pref-showdone'); sd.setAttribute('aria-checked', String(prefs.showDone));
   const an = $('#pref-anim'); an.setAttribute('aria-checked', String(prefs.anim));
   $('#clear-done-note').textContent = tasks.some(t => t.done) ? ('有 ' + tasks.filter(t => t.done).length + ' 項已完成，撳兩下確認清除') : '而家冇已完成項目';
+  const st = $('#sync-status'); if (st) st.textContent = syncStatusText();
+  const gb = $('#btn-google'); if (gb) gb.textContent = syncState.token ? '登出' : '登入 Google';
+  const sb = $('#btn-sync-now'); if (sb) sb.disabled = !syncState.token;
+  const ci = $('#sync-clientid'); if (ci && document.activeElement !== ci) ci.value = effClientId();
+  const en = $('#sync-email-note'); if (en) en.textContent = syncState.email ? '已登入：' + syncState.email : '用你自己帳戶授權；其他人登入佢自己帳戶只會讀到佢自己嗰份';
 }
 function applyPrefs() {
   if (prefs.theme === 'auto') delete document.documentElement.dataset.theme;
@@ -188,7 +197,8 @@ function applyPrefs() {
 }
 
 /* ---------- mutations ---------- */
-function saveAndRender(msg) { saveTasks(); render(); if (msg) toast(msg); }
+function saveAndRender(msg) { saveTasks(); syncState.dirty = true; render(); if (msg) toast(msg); scheduleSyncPush(); }
+function sanitizeTasks(arr) { return (Array.isArray(arr) ? arr : []).filter(t => t && typeof t.title === 'string').map(t => ({ id: String(t.id || uid()), title: t.title, note: String(t.note || ''), due: t.due || null, pri: [0, 1, 2].includes(t.pri) ? t.pri : 1, project: String(t.project || ''), done: !!t.done, createdAt: t.createdAt || Date.now(), doneAt: t.doneAt || null, subs: (t.subs || []).filter(s => s && typeof s.title === 'string').map(s => ({ id: String(s.id || uid()), title: s.title, done: !!s.done })) })); }
 function findTask(id) { return tasks.find(t => t.id === id); }
 
 let toastTimer = null;
@@ -203,6 +213,129 @@ function armOrRun(btn, label, fn) {
   toast('再撳一次確認');
   setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.orig || label; render(); } }, 3000);
   return false;
+}
+
+
+/* ---------- Google Drive sync (appdata, own-account only) ----------
+   Data: one JSON file own-todo.json in the signed-in user's Drive appDataFolder
+   (scope drive.appdata only - never whole Drive, never Google Tasks).
+   Token: memory only. Conflict: payload updatedAt, last writer wins. */
+const DRIVE_FILE = 'own-todo.json';
+function effClientId() { return GOOGLE_CLIENT_ID || prefs.googleClientId || ''; }
+function loadGis() {
+  return new Promise((res, rej) => {
+    if (window.google && google.accounts && google.accounts.oauth2) return res();
+    const sc = document.createElement('script');
+    sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+    sc.onload = () => res(); sc.onerror = () => rej(new Error('GIS 載入失敗'));
+    document.head.appendChild(sc);
+  });
+}
+async function driveFetch(path, opts) {
+  const r = await fetch('https://www.googleapis.com/drive/v3/' + path, { ...(opts || {}), headers: { Authorization: 'Bearer ' + syncState.token, ...((opts && opts.headers) || {}) } });
+  if (!r.ok) throw new Error('Drive ' + r.status);
+  return r;
+}
+async function driveFindFile() {
+  const q = encodeURIComponent("name='" + DRIVE_FILE + "' and trashed=false");
+  const r = await driveFetch('files?spaces=appData&q=' + q + '&fields=files(id,name,modifiedTime)');
+  const d = await r.json();
+  return (d.files || [])[0] || null;
+}
+async function driveDownload(id) {
+  const r = await driveFetch('files/' + id + '?alt=media');
+  return r.json();
+}
+async function driveUpload(fileId, payload) {
+  const body = JSON.stringify(payload);
+  if (fileId) {
+    const r = await fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', { method: 'PATCH', headers: { Authorization: 'Bearer ' + syncState.token, 'Content-Type': 'application/json' }, body });
+    if (!r.ok) throw new Error('Drive 上傳 ' + r.status);
+    return;
+  }
+  const meta = { name: DRIVE_FILE, parents: ['appDataFolder'] };
+  const form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+  form.append('file', new Blob([body], { type: 'application/json' }));
+  const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { Authorization: 'Bearer ' + syncState.token }, body: form });
+  if (!r.ok) throw new Error('Drive 建立 ' + r.status);
+}
+function syncPayload() { return { app: 'own-todo', version: 2, updatedAt: new Date().toISOString(), tasks }; }
+async function pushSync(manual) {
+  if (!syncState.token || syncState.busy) return;
+  syncState.busy = true;
+  try {
+    const f = await driveFindFile();
+    const payload = syncPayload();
+    await driveUpload(f && f.id, payload);
+    prefs.lastSyncAt = payload.updatedAt; savePrefs();
+    syncState.dirty = false;
+    if (manual) toast('已同步到 Google Drive');
+  } catch (e) { if (manual) toast('同步失敗：' + e.message + '（本機資料保留）'); }
+  syncState.busy = false; renderSettings();
+}
+function scheduleSyncPush() {
+  if (!syncState.token) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(() => pushSync(false), 900);
+}
+async function pullSync(manual) {
+  if (!syncState.token || syncState.busy) return;
+  syncState.busy = true;
+  try {
+    const f = await driveFindFile();
+    if (!f) { syncState.busy = false; await pushSync(manual); return; }
+    const cloud = await driveDownload(f.id);
+    const cloudAt = cloud.updatedAt || '';
+    if (syncState.dirty && cloudAt > (prefs.lastSyncAt || '')) {
+      const overwriteLocal = confirm('雲端有一份較新嘅待辦（' + cloudAt.slice(0, 16).replace('T', ' ') + '）。\n撳「確定」用雲端版本覆蓋本機；撳「取消」保留本機並上傳覆蓋雲端。');
+      if (!overwriteLocal) { syncState.busy = false; await pushSync(manual); return; }
+    }
+    tasks = sanitizeTasks(cloud.tasks);
+    prefs.lastSyncAt = cloudAt; savePrefs(); saveTasks();
+    syncState.dirty = false; expanded.clear();
+    render();
+    if (manual) toast('已由 Google Drive 同步');
+  } catch (e) { if (manual) toast('同步失敗：' + e.message + '（本機資料保留）'); }
+  syncState.busy = false; renderSettings();
+}
+async function syncNow(manual) { if (syncState.dirty) await pushSync(manual); else await pullSync(manual); }
+async function googleLogin() {
+  const cid = effClientId();
+  if (!cid) { toast('未設定 Client ID，請喺下面貼一次'); const i = $('#sync-clientid'); if (i) i.focus(); return; }
+  try {
+    await loadGis();
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: cid, scope: 'https://www.googleapis.com/auth/drive.appdata',
+      callback: async resp => {
+        if (!resp || !resp.access_token) { toast('登入冇完成'); return; }
+        syncState.token = resp.access_token;
+        try {
+          const about = await (await fetch('https://www.googleapis.com/drive/v3/about?fields=user', { headers: { Authorization: 'Bearer ' + resp.access_token } })).json();
+          syncState.email = (about.user && about.user.emailAddress) || '';
+        } catch { syncState.email = ''; }
+        const prev = prefs.syncEmail;
+        if (prev && syncState.email && prev !== syncState.email) {
+          if (!confirm('偵測到轉咗帳戶（之前：' + prev + '，而家：' + syncState.email + '）。\n撳「確定」載入呢個帳戶嘅清單（本機未同步修改會被取代）；撳「取消」登出。')) { googleLogout(); return; }
+          prefs.lastSyncAt = ''; syncState.dirty = false;
+        }
+        prefs.syncEmail = syncState.email; savePrefs();
+        toast('已登入 ' + (syncState.email || 'Google'));
+        await pullSync(true);
+      },
+      error_callback: () => toast('Google 登入失敗或被取消'),
+    });
+    client.requestAccessToken({ prompt: '' });
+  } catch (e) { toast('登入失敗：' + e.message); }
+}
+function googleLogout() {
+  if (syncState.token && window.google && google.accounts && google.accounts.oauth2) google.accounts.oauth2.revoke(syncState.token, () => {});
+  syncState.token = null; syncState.email = ''; syncState.dirty = false;
+  prefs.syncEmail = ''; savePrefs(); renderSettings(); toast('已登出，本機資料保留');
+}
+function syncStatusText() {
+  if (syncState.token) return '已登入' + (syncState.email ? '：' + syncState.email : '') + (prefs.lastSyncAt ? ' · 上次同步 ' + prefs.lastSyncAt.slice(0, 16).replace('T', ' ') : ' · 未同步過');
+  if (effClientId()) return '已設定 Client ID，未登入';
+  return '未連接（未設定 Client ID）';
 }
 
 /* ---------- events ---------- */
@@ -336,6 +469,13 @@ function boot() {
   $('#pref-theme').addEventListener('change', e => { prefs.theme = e.target.value; savePrefs(); applyPrefs(); renderSettings(); toast('外觀已更改'); });
   $('#pref-showdone').addEventListener('click', e => { prefs.showDone = !prefs.showDone; savePrefs(); renderSettings(); toast(prefs.showDone ? '顯示已完成' : '隱藏已完成'); });
   $('#pref-anim').addEventListener('click', e => { prefs.anim = !prefs.anim; savePrefs(); applyPrefs(); renderSettings(); });
+  $('#btn-google').addEventListener('click', () => { if (syncState.token) googleLogout(); else googleLogin(); });
+  $('#btn-sync-now').addEventListener('click', () => syncNow(true));
+  $('#btn-sync-saveid').addEventListener('click', () => {
+    const v = $('#sync-clientid').value.trim();
+    if (v && !v.includes('.apps.googleusercontent.com')) { toast('Client ID 格式唔啱（應以 .apps.googleusercontent.com 結尾）'); return; }
+    prefs.googleClientId = v; savePrefs(); renderSettings(); toast(v ? 'Client ID 已存喺本機設定' : '已清除 Client ID');
+  });
   $('#btn-export').addEventListener('click', () => {
     const payload = JSON.stringify({ app: 'own-todo', version: 1, exportedAt: new Date().toISOString(), tasks }, null, 2);
     const a = document.createElement('a');
@@ -349,12 +489,7 @@ function boot() {
       const data = JSON.parse(await file.text());
       const arr = Array.isArray(data) ? data : data.tasks;
       if (!Array.isArray(arr)) throw new Error('format');
-      tasks = arr.filter(t => t && typeof t.title === 'string').map(t => ({
-        id: String(t.id || uid()), title: t.title, note: String(t.note || ''), due: t.due || null,
-        pri: [0, 1, 2].includes(t.pri) ? t.pri : 1, project: String(t.project || ''), done: !!t.done,
-        createdAt: t.createdAt || Date.now(), doneAt: t.doneAt || null,
-        subs: (t.subs || []).filter(s => s && typeof s.title === 'string').map(s => ({ id: String(s.id || uid()), title: s.title, done: !!s.done })),
-      }));
+      tasks = sanitizeTasks(arr);
       expanded.clear(); saveAndRender('匯入完成，共 ' + tasks.length + ' 項');
     } catch { toast('匯入失敗：唔係有效嘅待辦 JSON'); }
   });
@@ -373,7 +508,7 @@ function boot() {
   });
 
   window.addEventListener('hashchange', () => render());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); if (syncState.token && !syncState.dirty) pullSync(false); } });
   render();
 }
 document.addEventListener('DOMContentLoaded', boot);

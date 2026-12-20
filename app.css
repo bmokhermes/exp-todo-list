@@ -164,6 +164,9 @@ dialog#sheet::backdrop{background:rgba(20,17,12,.45)}
 .sheet-actions{display:flex;align-items:center;gap:8px;margin-top:4px}
 .spacer{flex:1}
 
+.txtin{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:9px 10px;font-size:13px;min-width:0;width:180px}
+.btnrow{display:inline-flex;gap:8px;flex:none}
+.btn:disabled{opacity:.45;cursor:not-allowed}
 .toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:50;
   background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:99px;font-size:14px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:90vw;text-align:center}
 .toast[hidden]{display:none}

@@ -1,6 +1,6 @@
 /* own-todo service worker: same-origin network-first, navigation no-store fallback to cached shell. */
-const SHELL = 'todo-shell-v1';
-const SHELL_FILES = ['./', './index.html', './app.css?v=1', './app.js?v=1', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+const SHELL = 'todo-shell-v2';
+const SHELL_FILES = ['./', './index.html', './app.css?v=2', './app.js?v=2', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));

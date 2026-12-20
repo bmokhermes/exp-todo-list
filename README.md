@@ -28,7 +28,8 @@ python3 -m http.server 8765
 
 - 沙盒公開版：<https://bmokhermes.github.io/exp-todo-list/>（repo `bmokhermes/exp-todo-list`，Pages 由 `main` 分支根目錄服務）
 - 公開只係公開個 app 外殼：待辦資料只存喺訪客自己部裝置嘅 localStorage，唔上傳、唔同步，他人開同一條 link 見唔到你啲待辦。
-- 下一步（待辦）：Google 同步（Drive appdata，登入你自己 Google 帳戶先讀寫到）。需要提供一個 Web 類型 OAuth Client ID（公開識別碼，可貼喺公開 JS；唔好畀 Client Secret 任何人）先做到。
+- Google 同步（v2 已實作，待 Client ID）：設定頁「Google 同步」卡 — 登入你自己 Google 帳戶（scope 淨係 `drive.appdata`），資料存去你 Drive 隱藏 appdata 嘅 `own-todo.json`，改動約 1 秒後自動上傳，返嚟部裝置會拉雲端較新版本；token 只存記憶體，登出會 revoke。未設定 Client ID 之前，設定頁貼一次 Web 類型 Client ID（每部裝置貼一次，存本機）；或者提供 Client ID 由我寫入 code 再部署。**唔好提供 Client Secret。**
+- 同步流程已用假 GIS + 假 Drive 喺瀏覽器驗證（登入→首推→自動推→拉另一部機更改→登出 revoke）；真帳戶登入要等 Client ID 嚟到先驗到。
 
 ## 重新產生 icon
 

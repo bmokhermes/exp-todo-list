@@ -7,14 +7,14 @@
 <meta name="description" content="個人待辦清單：今日焦點、到期日、優先級、標籤同子任務。本機儲存，離線可用。">
 <meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#171512" media="(prefers-color-scheme: dark)">
-<meta name="app-build" content="v1">
+<meta name="app-build" content="v2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="待辦">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=1">
+<link rel="stylesheet" href="app.css?v=2">
 </head>
 <body>
 <header class="topbar">
@@ -96,6 +96,16 @@
     </div>
 
     <div class="card">
+      <p class="card-title">Google 同步</p>
+      <div class="row"><div><p class="row-label" id="sync-status">未連接</p><p class="row-note">資料同步去你自己 Google Drive 嘅隱藏 appdata 資料夾（own-todo.json）。唔係 Google Tasks，唔會入 Tasks app。Token 只存瀏覽器記憶體，唔寫入公開 code。</p></div></div>
+      <div class="row between"><div><p class="row-label">登入 Google</p><p class="row-note" id="sync-email-note">用你自己帳戶授權；其他人登入佢自己帳戶只會讀到佢自己嗰份</p></div>
+        <span class="btnrow"><button class="btn" id="btn-sync-now" disabled>立即同步</button><button class="btn primary" id="btn-google">登入 Google</button></span></div>
+      <div class="row between"><div><p class="row-label">OAuth Client ID</p><p class="row-note">Web 類型 Client ID（公開識別碼）— 貼一次存喺本機設定；唔使畀 Client Secret 任何人</p></div>
+        <input class="txtin" id="sync-clientid" type="text" size="26" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false" aria-label="OAuth Client ID"></div>
+      <div class="row between"><div><p class="row-label">儲存 Client ID</p><p class="row-note">每部裝置貼一次；或者畀我寫入 code 再部署</p></div><button class="btn" id="btn-sync-saveid">儲存</button></div>
+    </div>
+
+    <div class="card">
       <p class="card-title">備份</p>
       <div class="row between"><div><p class="row-label">匯出資料</p><p class="row-note">下載 JSON，換裝置或備份用</p></div><button class="btn" id="btn-export">匯出</button></div>
       <div class="row between"><div><p class="row-label">匯入資料</p><p class="row-note">讀返匯出嘅 JSON，會覆蓋而家清單</p></div>
@@ -105,7 +115,7 @@
     </div>
 
     <div class="card">
-      <div class="row between"><div><p class="row-label">版本</p><p class="row-note">BUILD <span id="build-label"></span> · 離線快取 v1</p></div><button class="btn" id="btn-reload">重新載入</button></div>
+      <div class="row between"><div><p class="row-label">版本</p><p class="row-note">BUILD <span id="build-label"></span> · 離線快取 v2</p></div><button class="btn" id="btn-reload">重新載入</button></div>
       <div class="row"><div><p class="row-label">裝到手機主畫面</p><p class="row-note">iPhone：分享 → 加入主畫面。Android：瀏覽器選單 → 安裝應用程式。</p></div></div>
     </div>
   </section>
@@ -140,6 +150,6 @@
 </dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
